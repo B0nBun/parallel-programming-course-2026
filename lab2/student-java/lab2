@@ -1,2 +1,8 @@
-#!/bin/sh
-exec java -cp "$(dirname "$0")/out" lab2.Main "$@"
+#!/usr/bin/bash
+
+set -euo pipefail
+
+cd "$(dirname "$0")"
+
+javac -d out src/lab2/*.java
+exec java -cp out lab2.Main "$@"
