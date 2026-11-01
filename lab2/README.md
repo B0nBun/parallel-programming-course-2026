@@ -648,14 +648,44 @@ mode=volatile samples=2,000,000
 #### Этап 0: стресс-тест
 | Версия, `window` | Прогон 1 | Прогон 2 | Прогон 3 |
 |---|---|---|---|
-| V1, `none` | `...` | `...` | `...` |
-| V1, `yield` | `...` | `...` | `...` |
-| V2, `none` | `...` | `...` | `...` |
+| V1, `none` | `10000 runs, 5 overdrafts (0.05%)` | `10000 runs, 6 overdrafts (0.06%)` | `10000 runs, 4 overdrafts (0.04%)` |
+| V1, `yield` | `10000 runs, 16 overdrafts (0.16%)` | `10000 runs, 21 overdrafts (0.21%)` | `10000 runs, 38 overdrafts (0.38%)` |
+| V2, `none` | `10000 runs, 0 overdrafts (0.00%)` | `10000 runs, 0 overdrafts (0.00%)` | `10000 runs, 0 overdrafts (0.00%)` |
 
 #### Этап 3: Random
 | Программа | seed'ов | Ошибок (%) | Первая ошибочная трасса | Повтор |
 |---|---|---|---|---|
-| `withdraw-v1` | 1000 | | | |
+| `withdraw-v1` | 1000 | 50.1 | seed 0, BBAABBAA | 10/10 |
+
+Трасса replay-а:
+```
+./lab2 withdraw-v1 replay BBAABBAA log
+  B  lock mu
+  B  unlock mu
+  B  window
+  A  lock mu
+  A  unlock mu
+  A  window
+  B  lock mu
+  B  unlock mu
+  A  lock mu
+  A  unlock mu
+schedule BBAABBAA -> OVERDRAFT balance=-100 results=true,true
+```
+
+При такой трассе оба потока сначала делают проверку balance >= amt и только потом оба уменьшают balance,
+из-за чего в результате amt вычитается дважды:
+```
+            B                             A                   balance
+boolean ok = balance >= amt |                             |    100
+                            | boolean ok = balance >= amt |    100
+balance -= amt              |                             |     0
+                            | balance -= amt              |   -100
+```
+
+Трасса лучше постоянных перезапусков тем, что позволяет
+1. Легко вопроизводить результаты
+2. Определять что конкретно идет не так
 
 #### Этап 4: DFS
 | Программа | Расписаний | Ошибок | Первая ошибочная трасса | Почему программа на ней ломается |

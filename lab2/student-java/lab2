@@ -5,4 +5,4 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 javac -d out src/lab2/*.java
-exec java -cp out lab2.Main "$@"
+exec java -cp out "${MAIN:="lab2.Main"}" "$@"

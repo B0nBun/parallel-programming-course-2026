@@ -1,6 +1,8 @@
 package lab2;
 
 import java.util.List;
+import java.util.Random;
+import java.util.random.RandomGenerator;
 
 /* Стратегии выбора следующего потока.
  * FirstAlive — этап 1, Replay — этап 2, RandomPick — этап 3, Dfs — этап 4 (ограничение bound — этап 5).
@@ -11,28 +13,45 @@ public final class Strategies {
     /** Всегда первый поток из enabled. */
     public static final class FirstAlive implements Strategy {
         public int pick(List<Integer> enabled, int last) {
-            throw new UnsupportedOperationException("TODO этап 1: FirstAlive.pick");
+            return enabled.get(0);
         }
     }
 
     /** Проигрывает трассу: на i-м решении выбирает поток trace[i] ('A' -> 0, 'B' -> 1). */
     public static final class Replay implements Strategy {
-        public Replay(String trace) { }
+        final String trace;
+        int i = 0;
+
+        public Replay(String trace) {
+            this.trace = trace;
+        }
 
         /** Сбросить позицию в трассе перед прогоном. */
-        public void beginRun() { }
+        public void beginRun() {
+            i = 0;
+        }
 
         public int pick(List<Integer> enabled, int last) {
-            throw new UnsupportedOperationException("TODO этап 2: Replay.pick");
+            if (i >= trace.length())
+                throw new RuntimeException("Replay: трасса закончилась, а решения ещё нужны (" + trace + ")");
+            int want = trace.charAt(i++) - 'A';        // 'A' -> 0, 'B' -> 1, ...
+            for (int idx : enabled)
+                if (idx == want) return idx;
+            throw new RuntimeException("Replay: поток '" + trace.charAt(i - 1)
+                    + "' не в enabled — трасса нарушает ограничения (" + trace + ")");
         }
     }
 
     /** Случайный поток: enabled.get(rnd.nextInt(enabled.size())), rnd = new java.util.Random(seed). */
     public static final class RandomPick implements Strategy {
-        public RandomPick(long seed) { }
+        RandomGenerator random;
+        
+        public RandomPick(long seed) {
+            this.random = new Random(seed);
+        }
 
         public int pick(List<Integer> enabled, int last) {
-            throw new UnsupportedOperationException("TODO этап 3: RandomPick.pick");
+            return enabled.get(this.random.nextInt(enabled.size()));
         }
     }
 
