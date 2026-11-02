@@ -1,5 +1,6 @@
 package lab2;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 import java.util.random.RandomGenerator;
@@ -45,7 +46,7 @@ public final class Strategies {
     /** Случайный поток: enabled.get(rnd.nextInt(enabled.size())), rnd = new java.util.Random(seed). */
     public static final class RandomPick implements Strategy {
         RandomGenerator random;
-        
+
         public RandomPick(long seed) {
             this.random = new Random(seed);
         }
@@ -58,18 +59,49 @@ public final class Strategies {
     /** Stateless DFS по дереву выборов: каждый прогон с нуля, повторяет префикс прошлого и берёт следующий вариант.
      *  bound — максимум вытеснений (этап 5); для dfs runner передаёт Integer.MAX_VALUE. */
     public static final class Dfs implements Strategy {
-        public Dfs(int bound) { }
+        final int bound;
+        final ArrayList<Integer> prevPath = new ArrayList<>();
+        int diviationIdx = -1;
+        int nextProbeIdx = -1;
+        int pickIdx = 0;
+
+        public Dfs(int bound) {
+            this.bound = bound;
+        }
 
         /** Подготовиться к новому прогону (позиция в пути, счётчик вытеснений). */
-        public void beginRun() { }
+        public void beginRun() {
+            pickIdx = 0;
+            nextProbeIdx = -1;
+        }
 
         public int pick(List<Integer> enabled, int last) {
-            throw new UnsupportedOperationException("TODO этап 4: Dfs.pick");
+            assert !enabled.isEmpty();
+            int choice;
+            if (this.diviationIdx == this.pickIdx) {
+                choice = this.prevPath.get(this.pickIdx) + 1;
+            } else if (this.pickIdx < this.diviationIdx) {
+                choice = this.prevPath.get(this.pickIdx);
+            } else {
+                choice = 0;
+            }
+
+            while (this.prevPath.size() <= this.pickIdx) {
+                this.prevPath.add(-1);
+            }
+
+            this.prevPath.set(this.pickIdx, choice);
+            if (choice + 1 < enabled.size()) {
+                this.nextProbeIdx = this.pickIdx;
+            }
+            this.pickIdx++;
+            return enabled.get(choice);
         }
 
         /** Выбрать следующий путь; false — дерево обойдено. */
         public boolean endRun() {
-            throw new UnsupportedOperationException("TODO этап 4: Dfs.endRun");
+            this.diviationIdx = this.nextProbeIdx;
+            return this.diviationIdx != -1;
         }
     }
 }
