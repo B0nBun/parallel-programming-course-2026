@@ -702,11 +702,25 @@ balance -= amt              |                             |     0
 #### Этап 5: Bounded
 | Программа | K | Расписаний | Ошибок | Первая ошибочная трасса | На каком решении вытеснение (для минимального K; нумерация с 1, как в этапе 5) |
 |---|---|---|---|---|---|
-| `withdraw-v1` | 0 | | | | |
-| `withdraw-v1` | 1 | | | | |
-| `withdraw-v1` | 2 | | | | |
-| `transfer` | 0 | | | | |
-| `transfer` | 1 | | | | |
+| `withdraw-v1` | 0 | 2 | 0 | -        | - |
+| `withdraw-v1` | 1 | 4 | 2 | AABBBBAA |   |
+| `withdraw-v1` | 2 | 6 | 4 | AABBAABB |   |
+| `transfer`    | 0 | 2 | 0 | -        |   |
+| `transfer`    | 1 | 6 | 2 | AB       |   |
+
+```
+  A  lock mu
+  A  unlock mu
+  A  window
+  B  lock mu <- вытеснение, после того как A сделал проверку amt <= balance
+  B  unlock mu
+  B  window
+  B  lock mu
+  B  unlock mu
+  A  lock mu
+  A  unlock mu
+schedule AABBBBAA -> OVERDRAFT balance=-100 results=true,true
+```
 
 ### 3. Результаты этапа 6 (Коллектор)
 

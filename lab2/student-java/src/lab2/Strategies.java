@@ -64,6 +64,7 @@ public final class Strategies {
         int diviationIdx = -1;
         int nextProbeIdx = -1;
         int pickIdx = 0;
+        int preemptions = 0;
 
         public Dfs(int bound) {
             this.bound = bound;
@@ -73,6 +74,7 @@ public final class Strategies {
         public void beginRun() {
             pickIdx = 0;
             nextProbeIdx = -1;
+            preemptions = 0;
         }
 
         public int pick(List<Integer> enabled, int last) {
@@ -86,13 +88,24 @@ public final class Strategies {
                 choice = 0;
             }
 
+            boolean budgetExhausted = this.preemptions >= this.bound;
+            boolean lastAlive = last != -1 && enabled.contains(last);
+            boolean canSwitch = !budgetExhausted || !lastAlive;
+            if (!canSwitch) {
+                choice = enabled.indexOf(last);
+            }
+
             while (this.prevPath.size() <= this.pickIdx) {
                 this.prevPath.add(-1);
             }
 
             this.prevPath.set(this.pickIdx, choice);
-            if (choice + 1 < enabled.size()) {
+            if (canSwitch && choice + 1 < enabled.size()) {
                 this.nextProbeIdx = this.pickIdx;
+            }
+
+            if (lastAlive && enabled.get(choice) != last) {
+                this.preemptions++;
             }
             this.pickIdx++;
             return enabled.get(choice);
