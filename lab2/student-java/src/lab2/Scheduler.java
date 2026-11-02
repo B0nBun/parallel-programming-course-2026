@@ -18,22 +18,19 @@ public final class Scheduler {
     /** null, если deadlock не было; иначе "held={a:A, b:B}" (этап 2). */
     String deadlock;
 
-    /** Имена потоков */
     final Map<Long, String> tnames = new HashMap<>();
-    /** Handle текущего потока */
     private static final ThreadLocal<Handle> CURRENT = new ThreadLocal<>();
     /** Зарегистрированные потоки в порядке spawn. */
     private final List<Handle> threads = new ArrayList<>();
-    /** Семафор планировщика: поток сигналит о своём ходе, планировщик ждёт на нём. */
+
     private final Semaphore sched = new Semaphore(0);
-    /** Зарегистрированные локи (в порядке создания): нужны для held={…}. */
     final List<SchedLock> locks = new ArrayList<>();
-    /** Прогон прерван deadlock'ом: раскручивающиеся потоки молчат и выходят. */
+    /** Прогон прерван deadlock'ом */
     private boolean aborted = false;
-    /** Трасса выбранных потоков. */
+
     private final StringBuilder trace = new StringBuilder();
 
-    public Scheduler() { }
+    public Scheduler() {}
 
     /** Зарегистрировать поток. Потоки получают буквы A, B, C… в порядке вызова spawn. */
     public void spawn(Runnable body) {
@@ -45,15 +42,20 @@ public final class Scheduler {
     /** Запустить потоки и вести их по одному: на каждой паузе спросить strategy.pick(enabled, last). */
     public void run(Strategy strategy) {
         strategy.beginRun();
-        for (Handle h : threads) h.thread.start();
+        for (Handle h : threads) {
+            h.thread.start();
+        }
 
-        // Довести каждый поток до первой паузы (перед его первой операцией с общими данными).
-        for (Handle h : threads) { h.go.release(); acquire(sched); }
+        for (Handle h : threads) {
+            h.go.release();
+            acquire(sched);
+        }
 
         int last = -1;
         while (true) {
             List<Integer> enabled = new ArrayList<>();
             boolean anyAlive = false;
+
             for (int i = 0; i < threads.size(); i++) {
                 Handle h = threads.get(i);
                 if (h.alive()) anyAlive = true;
@@ -78,7 +80,11 @@ public final class Scheduler {
         }
 
         for (Handle h : threads) {
-            try { h.thread.join(); } catch (InterruptedException e) { throw new RuntimeException(e); }
+            try {
+                h.thread.join();
+            } catch (InterruptedException e) {
+                throw new RuntimeException(e);
+            }
         }
     }
 
@@ -100,7 +106,7 @@ public final class Scheduler {
         Handle h = CURRENT.get();
         if (h == null) return;
         if (!cond.getAsBoolean()) {
-            // Условие сейчас ложно: поток ждёт и не участвует в выборе (этап 6).
+            // Условие сейчас ложно - поток ждёт и не участвует в выборе.
             do {
                 if (h.scheduler.aborted) throw new DeadlockAbort();
                 h.awaitCond = cond;
@@ -108,39 +114,38 @@ public final class Scheduler {
             } while (!cond.getAsBoolean());
             h.awaitCond = null;
         } else {
-            // Условие уже истинно: как перед обращением к общему состоянию.
+            // Условие уже истинно - как перед обращением к общему состоянию.
             pauseBeforeShared();
         }
-        // Как point(): await пишет await done и требует паузу перед следующей операцией.
         h.touched = true;
         Scheduler.logOp("await done");
     }
 
-    /** Пауза перед обращением к общим данным (Shared): отдать ход, если с прошлой паузы трогалось общее. */
     static void pauseBeforeShared() {
         Handle h = CURRENT.get();
         if (h == null) return;
         if (h.scheduler.aborted) throw new DeadlockAbort();
         if (h.touched) h.yield(Handle.Phase.CANDIDATE);
+
         h.touched = true;
     }
 
-    /** Записать строку операции в лог, если логирование включено. */
     static void logOp(String op) {
         Handle h = CURRENT.get();
-        if (h != null && h.scheduler.logging && !h.scheduler.aborted) {
-            h.scheduler.log.add(h.name + "  " + op);
-        }
+        if (h == null) return;
+        if (!h.scheduler.logging) return;
+        if (h.scheduler.aborted) return;
+
+        h.scheduler.log.add(h.name + "  " + op);
     }
 
-    /** Взять лок: пауза-развилка; если занят — ждать, не участвуя в выборе. */
     void lockImpl(SchedLock lock) {
         if (aborted) throw new DeadlockAbort();
         Handle h = CURRENT.get();
         h.touched = true;
         h.wantsLock = lock;
-        h.yield(Handle.Phase.BLOCK_LOCK);        // обязательная пауза перед обращением к локу
-        for (;;) {
+        h.yield(Handle.Phase.BLOCK_LOCK);
+        while (true) {
             if (aborted) throw new DeadlockAbort();
             if (lock.owner == null || lock.owner == h) {
                 lock.owner = h;
@@ -148,7 +153,7 @@ public final class Scheduler {
                 logOp("lock " + lock.name);
                 return;
             }
-            h.wantsLock = lock;                  // лок занят — снова спим, пока не освободится
+            h.wantsLock = lock;                
             h.yield(Handle.Phase.BLOCK_LOCK);
         }
     }
@@ -158,7 +163,9 @@ public final class Scheduler {
         if (aborted) return;             // при раскрутке после deadlock — тихо
         pauseBeforeShared();
         Handle h = CURRENT.get();
-        if (lock.owner == h) lock.owner = null;
+        if (lock.owner == h) {
+            lock.owner = null;
+        }
         logOp("unlock " + lock.name);
     }
 
@@ -193,15 +200,13 @@ public final class Scheduler {
 
     static final class DeadlockAbort extends RuntimeException {}
 
-    /** Ручка одного потока. */
     final static class Handle {
-        /** Фаза жизненного цикла потока (одна из взаимоисключающих). */
         static enum Phase {
-            RUNNING,         // исполняется (не на паузе)
-            CANDIDATE,       // на паузе, свободен — кандидат на выбор
-            BLOCK_AWAIT,     // ждёт условие await — не кандидат
-            BLOCK_LOCK,      // ждёт лок (wantsLock) — кандидат, только если лок свободен
-            FINISHED         // закончил работу
+            RUNNING,     // исполняетс
+            CANDIDATE,   // на паузе, кандидат на выбор
+            BLOCK_AWAIT, // ждёт условие await
+            BLOCK_LOCK,  // ждёт лок, кандидат если лок свободен
+            FINISHED     // закончил работу
         }
 
         final Scheduler scheduler;
@@ -210,21 +215,20 @@ public final class Scheduler {
         final Semaphore go = new Semaphore(0);
 
         volatile Phase phase = Phase.RUNNING;
-        volatile SchedLock wantsLock;   // осмыслен только при phase==BLOCK_LOCK
-        volatile BooleanSupplier awaitCond; // условие await, проверяется в enabledNow (этап 6)
-        boolean touched = true;         // трогал ли общее с прошлой паузы (true — первая операция становится паузой)
+        volatile SchedLock wantsLock;       // phase == BLOCK_LOCK
+        volatile BooleanSupplier awaitCond; // phase == BLOCK_AWAIT
+        boolean touched = true;             // трогал ли поток общие данные с прошлой паузы
 
         boolean alive() { return phase != Phase.FINISHED; }
 
-        /** Может ли поток прямо сейчас быть выбран? */
         boolean enabledNow() {
             switch (phase) {
-                case CANDIDATE:  return true;
-                case BLOCK_LOCK: return wantsLock == null
+                case CANDIDATE:   return true;
+                case BLOCK_LOCK:  return wantsLock == null
                                     || wantsLock.owner == null
                                     || wantsLock.owner == this;
-                case BLOCK_AWAIT: return awaitCond != null && awaitCond.getAsBoolean(); // условие выполнилось — можно будить
-                default:         return false;  // RUNNING, FINISHED
+                case BLOCK_AWAIT: return awaitCond != null && awaitCond.getAsBoolean();
+                default:          return false;  // RUNNING, FINISHED
             }
         }
 
@@ -236,7 +240,7 @@ public final class Scheduler {
                 try {
                     body.run();
                 } catch (DeadlockAbort e) {
-                    // глушим: поток раскручен после deadlock
+                    // ...
                 } finally {
                     phase = Phase.FINISHED;
                     scheduler.sched.release();
@@ -244,7 +248,6 @@ public final class Scheduler {
             }, "thread");
         }
 
-        /** Отдать ход планировщику в фазе p и уснуть до следующего выбора. */
         void yield(Phase p) {
             phase = p;
             scheduler.sched.release();

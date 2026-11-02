@@ -5,24 +5,20 @@ package lab2;
  * Лог: "lock <имя>", "unlock <имя>". Планировщик должен знать все локи, чтобы печатать held={a:A, b:B}. */
 public final class SchedLock {
     final String name;
-    final Scheduler s;
-    /** Владелец лока (null — свободен). */
+    final Scheduler scheduler;
     volatile Scheduler.Handle owner;
 
-    /** Создаётся в setup() тестовой программы; зарегистрируйте лок в планировщике s. */
-    public SchedLock(Scheduler s, String name) {
-        this.s = s;
+    public SchedLock(Scheduler scheduler, String name) {
+        this.scheduler = scheduler;
         this.name = name;
-        s.locks.add(this);
+        this.scheduler.locks.add(this);
     }
 
-    /** Пауза; если лок занят — ждать, не участвуя в выборе; затем стать владельцем. */
     public void lock() {
-        s.lockImpl(this);
+        scheduler.lockImpl(this);
     }
 
-    /** Пауза; освободить лок, ждавшие потоки снова могут быть выбраны. */
     public void unlock() {
-        s.unlockImpl(this);
+        scheduler.unlockImpl(this);
     }
 }

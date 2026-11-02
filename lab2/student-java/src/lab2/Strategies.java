@@ -33,13 +33,16 @@ public final class Strategies {
         }
 
         public int pick(List<Integer> enabled, int last) {
-            if (i >= trace.length())
-                throw new RuntimeException("Replay: трасса закончилась, а решения ещё нужны (" + trace + ")");
-            int want = trace.charAt(i++) - 'A';        // 'A' -> 0, 'B' -> 1, ...
-            for (int idx : enabled)
+            if (i >= trace.length()) {
+                throw new RuntimeException("trace finished prematurely (" + trace + ")");
+            }
+
+            int want = trace.charAt(i++) - 'A';
+            for (int idx : enabled) {
                 if (idx == want) return idx;
-            throw new RuntimeException("Replay: поток '" + trace.charAt(i - 1)
-                    + "' не в enabled — трасса нарушает ограничения (" + trace + ")");
+            }
+
+            throw new RuntimeException("trace-expected '" + trace.charAt(i - 1) + "' is not in enabled list (" + trace + ")");
         }
     }
 

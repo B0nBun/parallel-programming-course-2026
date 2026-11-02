@@ -7,9 +7,11 @@ public final class Shared<T> {
     private final String name;
     private T value;
 
-    public Shared(String name, T value) { this.name = name; this.value = value; }
+    public Shared(String name, T value) {
+        this.name = name;
+        this.value = value;
+    }
 
-    /** Чтение с паузой перед ним. */
     public T get() {
         Scheduler.pauseBeforeShared();
         T v = value;
@@ -17,23 +19,21 @@ public final class Shared<T> {
         return v;
     }
 
-    /** Запись с паузой перед ней. */
     public void set(T v) {
         Scheduler.pauseBeforeShared();
         value = v;
         Scheduler.logOp(name + " = " + v);
     }
 
-    /** То же, что get(): планировщик не моделирует порядки памяти. */
     public T getAcquire() {
-        return get();
+        return this.get();
     }
 
-    /** То же, что set(v). */
     public void setRelease(T v) {
-        set(v);
+        this.set(v);
     }
 
-    /** Чтение без паузы и без лога: для проверок после прогона и условий await. */
-    public T peek() { return value; }
+    public T peek() {
+        return value;
+    }
 }
