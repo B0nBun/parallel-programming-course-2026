@@ -99,11 +99,20 @@ public final class Scheduler {
     public static void await(BooleanSupplier cond) {
         Handle h = CURRENT.get();
         if (h == null) return;
-        h.touched = true;
-        // Пока условие ложно — поток выключен из кандидатов (правило паузы и пробуждение — этап 6).
-        while (!cond.getAsBoolean()) {
-            h.yield(Handle.Phase.BLOCK_AWAIT);
+        if (!cond.getAsBoolean()) {
+            // Условие сейчас ложно: поток ждёт и не участвует в выборе (этап 6).
+            do {
+                if (h.scheduler.aborted) throw new DeadlockAbort();
+                h.awaitCond = cond;
+                h.yield(Handle.Phase.BLOCK_AWAIT);
+            } while (!cond.getAsBoolean());
+            h.awaitCond = null;
+        } else {
+            // Условие уже истинно: как перед обращением к общему состоянию.
+            pauseBeforeShared();
         }
+        // Как point(): await пишет await done и требует паузу перед следующей операцией.
+        h.touched = true;
         Scheduler.logOp("await done");
     }
 
@@ -202,6 +211,7 @@ public final class Scheduler {
 
         volatile Phase phase = Phase.RUNNING;
         volatile SchedLock wantsLock;   // осмыслен только при phase==BLOCK_LOCK
+        volatile BooleanSupplier awaitCond; // условие await, проверяется в enabledNow (этап 6)
         boolean touched = true;         // трогал ли общее с прошлой паузы (true — первая операция становится паузой)
 
         boolean alive() { return phase != Phase.FINISHED; }
@@ -213,7 +223,8 @@ public final class Scheduler {
                 case BLOCK_LOCK: return wantsLock == null
                                     || wantsLock.owner == null
                                     || wantsLock.owner == this;
-                default:         return false;  // RUNNING, BLOCK_AWAIT, FINISHED
+                case BLOCK_AWAIT: return awaitCond != null && awaitCond.getAsBoolean(); // условие выполнилось — можно будить
+                default:         return false;  // RUNNING, FINISHED
             }
         }
 

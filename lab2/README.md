@@ -726,21 +726,49 @@ schedule AABBBBAA -> OVERDRAFT balance=-100 results=true,true
 
 | Программа | Расписаний | Ошибок | Первая ошибочная трасса | Почему DFS видит / не видит баг |
 |---|---|---|---|---|
-| `collector-nostep3-1x1` | | | | |
-| `collector-plain-1x1` | | | | |
-| `collector-acqrel-1x1` | | | | |
-| `collector-ok-1x1` | | | | |
+| `collector-nostep3-1x1` | 144 | 24 | ABBAABBAAB | баг: вырезан шаг 3 (перепроверка `active == b`), писатель пишет в старый буфер, читатель забирает его и обнуляет |
+| `collector-plain-1x1` | 29 | 0 | - | DFS не видит потерю потому что `inside`/`active`/`cnt` это обычные поля |
+| `collector-acqrel-1x1` | 798 | 0 | - | шаг 3 на месте, но память release/acquire; DFS видит только interleaving и обходит его как `ok` |
+| `collector-ok-1x1` | 798 | 0 | - | бага нет |
+
+Лог `collector-nostep3-1x1 replay ABBAABBAAB log`:
+```
+  A  active -> 0
+  B  active -> 0
+  B  active = 1
+  A  inside[W1] = 0
+  A  cnt[W1][0] -> 0
+  B  await done
+  B  cnt[W1][0] -> 0
+  A  cnt[W1][0] = 1
+  A  inside[W1] = -1
+  B  cnt[W1][0] = 0
+schedule ABBAABBAAB -> LOST 1 record(s): counted 0 of 1
+```
+Читатель B посчитал буфер 0 пустым в шаге `B cnt[W1][0] -> 0`: он прочитал счётчик 0-го буфера и добавил его в `global`, а запись A ещё не была внесена. Писатель A положил данные в 0-вой буфер `A cnt[W1][0] = 1`, который читатель уже забирал, потому что A выбрал `b = active` **до** того, как B переключил буфер на 1. Запись потерялась на последнем шаге `B cnt[W1][0] = 0` потому что читатель обнулил счётчик буфера 0. `await(inside[W1] != 0)` не защитил так как в момент проверки писатель уже завершил запись в буфер 0 и успел сбросить `inside[W1] = -1` (шаг `A inside[W1] = -1`), так что условие оказалось истинным.
 
 #### Рост пространства состояний в 6б
 | Программа | Стратегия | Расписаний | Ошибок | Время |
 |---|---|---|---|---|
-| `collector-nostep3-1x2` | `dfs` | | | |
-| `collector-nostep3-1x3` | `dfs` | | | |
-| `collector-nostep3-1x4` | `dfs` | | | |
-| `collector-nostep3-2x1` | `bounded 0` | | | |
-| `collector-nostep3-2x1` | `bounded 1` | | | |
-| `collector-nostep3-2x1` | `bounded 2` | | | |
-| `collector-nostep3-2x1` | `bounded 3` | | | |
+| `collector-nostep3-1x2` | `dfs` | 2 017 | 210 | 0.55 s |
+| `collector-nostep3-1x3` | `dfs` | 11 470 | 696 | 2.73 s |
+| `collector-nostep3-1x4` | `dfs` | 41 728 | 1 632 | 10.90 s |
+| `collector-nostep3-2x1` | `bounded 0` | 6 | 0 | 0.02 s |
+| `collector-nostep3-2x1` | `bounded 1` | 102 | 0 | 0.07 s |
+| `collector-nostep3-2x1` | `bounded 2` | 945 | 10 | 0.33 s |
+| `collector-nostep3-2x1` | `bounded 3` | 5 850 | 108 | 1.71 s |
+
+- Почему одного писателя с одним вызовом record() оказалось достаточно, чтобы найти баг в алгоритме?
+
+А почему не должно? Количество писателей не влияет на наличие ошибок, так как здесь важен только порядок операций. 
+
+- Почему collector-plain-1x1 даёт 0 ошибок при наличии бага в коде?
+
+В plain `inside` — обычное поле `int`, а не `Shared`, поэтому запись `inside[w]=b` не создаёт точки переключения: планировщик не может вклинить читателя между шагами писателя, и вызывающий потерю путь просто недостижим.
+
+- В чём разница между нулём ошибок у collector-acqrel-1x1 и нулём ошибок у collector-ok-1x1?
+
+На данный момент, с нашим Schedler-ом, не в чем, они исполняют буквально один и тот же код, но в теории acqrel имел бы ошибку потому что рукопожатие Деккера требует sequential consistency, а acquire/release этого не гарантирует, но так как Scheduler не моделирует модель памяти мы этого не видим.
 
 ### 4. Результаты этапа 7 (Store Buffering)
 
