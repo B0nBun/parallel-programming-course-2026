@@ -1,0 +1,68 @@
+package lab3.stage1;
+
+import lab3.Schedule;
+
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+public final class Query {
+    private static final Pattern LINE_PATTERN =
+            Pattern.compile("^([A-Z]{3})\\s+([A-Z]{3})\\s+(\\d+)$");
+
+    private final String from;
+    private final String to;
+    private final int day;
+    private int fromId = -1;
+    private int toId = -1;
+
+    public Query(String from, String to, int day) {
+        this.from = from;
+        this.to = to;
+        this.day = day;
+    }
+
+    public String from() {
+        return this.from;
+    }
+
+    public String to() {
+        return this.to;
+    }
+
+    public int day() {
+        return this.day;
+    }
+
+    public void resolveIds(Schedule schedule) {
+        this.fromId = schedule.airportId(this.from);
+        this.toId = schedule.airportId(this.to);
+    }
+
+    public int fromId() {
+        return this.fromId;
+    }
+
+    public int toId() {
+        return this.toId;
+    }
+
+    public static Query parseLine(String line) {
+        line = line.trim();
+        assert !line.isEmpty() : "empty route line";
+
+        Matcher matcher = Query.LINE_PATTERN.matcher(line);
+        boolean matched = matcher.matches();
+        assert matched : "invalid format for query: " + line;
+
+        String from = matcher.group(1);
+        String to = matcher.group(2);
+        int day = Integer.parseInt(matcher.group(3));
+
+        return new Query(from, to, day);
+    }
+
+    @Override
+    public String toString() {
+        return this.from + " " + this.to + " " + this.day;
+    }
+}
