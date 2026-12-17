@@ -34,16 +34,16 @@ final class StudentWorker {
                 results.merge(parsed.category(), parsed.value(), Long::sum);
             }
         }
-        if (level > 1) {
-            for (var entry : results.entrySet()) {
-                broker.append(
-                    StudentWorker.partition(entry.getKey(), partitions),
-                    chunk.id() + ":" + entry.getKey(),
-                    entry.getKey(),
-                    entry.getValue()
-                );
-            }
+
+        for (var entry : results.entrySet()) {
+            broker.append(
+                StudentWorker.partition(entry.getKey(), partitions),
+                chunk.id() + ":" + entry.getKey(),
+                entry.getKey(),
+                entry.getValue()
+            );
         }
+
         broker.ack(chunk.tag());
     }
 
