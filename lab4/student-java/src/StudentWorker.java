@@ -1,6 +1,8 @@
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 final class StudentWorker {
     static int partition(String category, int partitions) {
@@ -14,8 +16,7 @@ final class StudentWorker {
             Row parsed;
             try {
                 parsed = Row.parse(row);
-            } catch (IllegalArgumentException | NullPointerException e) {
-                // level 3: dlq handling
+            } catch (IllegalArgumentException | NullPointerException e) { // level 3: dlq handling
                 broker.dlq(row);
                 continue;
             }
@@ -54,6 +55,7 @@ final class StudentWorker {
         final int maxRecords = 100;
 
         Map<String, Long> results = new HashMap<>();
+        Set<String> accountedRecordKeys = new HashSet<>();
 
         while (true) {
             Broker.Batch batch = null;
@@ -68,14 +70,17 @@ final class StudentWorker {
             if (batch.state() == Broker.State.EOF) {
                 break;
             }
-    
+
             int maxOffset = 0;
             for (Broker.Record record : batch.records()) {
                 maxOffset = Math.max(maxOffset, record.offset());
-                results.compute(
-                    record.category(),
-                    (_c, x) -> Objects.requireNonNullElse(x, 0l) + record.value()
-                );           
+                boolean didNotContain = accountedRecordKeys.add(record.key());
+                if (didNotContain) { // level 4: no double-counting same keys
+                    results.compute(
+                        record.category(),
+                        (_c, x) -> Objects.requireNonNullElse(x, 0l) + record.value()
+                    );           
+                }
             }
             // TODO: Maybe should call after each record
             broker.commit(partition, maxOffset + 1);
