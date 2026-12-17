@@ -11,10 +11,18 @@ final class StudentWorker {
         Map<String, Long> results = new HashMap<>();
         
         for (String row : chunk.rows()) {
-            Row parsed = Row.parse(row);
+            Row parsed;
+            try {
+                parsed = Row.parse(row);
+            } catch (IllegalArgumentException | NullPointerException e) {
+                // level 3: dlq handling
+                broker.dlq(row);
+                continue;
+            }
             if (parsed.status() != Status.PAID) {
                 continue;
             }
+
             if (level == 1) {
                 broker.append(
                     StudentWorker.partition(parsed.category(), partitions),
@@ -87,7 +95,17 @@ final class StudentWorker {
                 s[i] = part;
                 row = row.substring(idx + 1);
             }
-            return new Row(s[0], s[1], Long.parseLong(s[2]), Status.valueOf(s[3]));
+            if (s[0].trim() == "") {
+                throw new IllegalArgumentException("empty order id");
+            }
+            if (s[1].trim() == "") {
+                throw new IllegalArgumentException("empty category");
+            }
+            long value = Long.parseLong(s[2]);
+            if (value < 0) {
+                throw new IllegalArgumentException("negative value");
+            }
+            return new Row(s[0], s[1], value, Status.valueOf(s[3]));
         }
     }
 
