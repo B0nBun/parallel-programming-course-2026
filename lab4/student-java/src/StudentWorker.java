@@ -32,10 +32,7 @@ final class StudentWorker {
                     parsed.value()
                 );
             } else {
-                results.compute(
-                    parsed.category(),
-                    (_c, x) -> Objects.requireNonNullElse(x, 0l) + parsed.value()
-                );
+                results.merge(parsed.category(), parsed.value(), Long::sum);
             }
         }
         if (level > 1) {
@@ -64,7 +61,7 @@ final class StudentWorker {
                 if (batch.state() != Broker.State.WAIT) {
                     break;
                 }
-                Thread.sleep(5); // arbitrary sleep
+                Thread.sleep(5);
             }
 
             if (batch.state() == Broker.State.EOF) {
@@ -76,10 +73,7 @@ final class StudentWorker {
                 maxOffset = Math.max(maxOffset, record.offset());
                 boolean didNotContain = accountedRecordKeys.add(record.key());
                 if (didNotContain) { // level 4: no double-counting same keys
-                    results.compute(
-                        record.category(),
-                        (_c, x) -> Objects.requireNonNullElse(x, 0l) + record.value()
-                    );           
+                    results.merge(record.category(), record.value(), Long::sum);
                 }
             }
             broker.commit(partition, maxOffset + 1);
