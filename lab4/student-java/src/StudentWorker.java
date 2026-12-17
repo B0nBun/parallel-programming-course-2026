@@ -1,13 +1,80 @@
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Objects;
+
 final class StudentWorker {
     static int partition(String category, int partitions) {
-        throw new UnsupportedOperationException("TODO: partition");
+        return Math.abs(category.hashCode()) % partitions;
     }
 
     static void map(Broker.Chunk chunk, int partitions, int level, Broker broker) throws Exception {
-        throw new UnsupportedOperationException("TODO: map");
+        for (String row : chunk.rows()) {
+            Row parsed = Row.parse(row);
+            if (parsed.status() != Status.PAID) {
+                continue;
+            }
+            broker.append(
+                StudentWorker.partition(parsed.category(), partitions),
+                parsed.id(),
+                parsed.category(),
+                parsed.value()
+            );
+        }
+        broker.ack(chunk.tag());
     }
 
     static void reduce(int partition, int level, Broker broker) throws Exception {
-        throw new UnsupportedOperationException("TODO: reduce");
+        final int maxRecords = 100;
+
+        Map<String, Long> results = new HashMap<>();
+
+        while (true) {
+            Broker.Batch batch = null;
+            while (true) {
+                batch = broker.read(partition, broker.offset(partition), maxRecords);
+                if (batch.state() != Broker.State.WAIT) {
+                    break;
+                }
+                Thread.sleep(5); // arbitrary sleep
+            }
+
+            if (batch.state() == Broker.State.EOF) {
+                break;
+            }
+    
+            int maxOffset = 0;
+            for (Broker.Record record : batch.records()) {
+                maxOffset = Math.max(maxOffset, record.offset());
+                results.compute(
+                    record.category(),
+                    (_c, x) -> Objects.requireNonNullElse(x, 0l) + record.value()
+                );           
+            }
+            // TODO: Maybe should call after each record
+            broker.commit(partition, maxOffset + 1);
+        }
+
+        for (var entry : results.entrySet()) {
+            broker.result(partition, entry.getKey(), entry.getValue());
+        }
     }
+
+    private static record Row(String id, String category, Long value, Status status) {
+        private static Row parse(String row) {
+            var s = new String[4];
+            for (int i = 0; i < s.length; i ++) {
+                int idx = row.indexOf(',');
+                String part = idx != -1 ? row.substring(0, idx) : row;
+                s[i] = part;
+                row = row.substring(idx + 1);
+            }
+            return new Row(s[0], s[1], Long.parseLong(s[2]), Status.valueOf(s[3]));
+        }
+    }
+
+    private static enum Status {
+        PAID,
+        PENDING,
+        CANCELLED,
+    };
 }
