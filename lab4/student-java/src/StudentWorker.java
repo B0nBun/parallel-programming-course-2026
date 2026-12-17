@@ -82,7 +82,6 @@ final class StudentWorker {
                     );           
                 }
             }
-            // TODO: Maybe should call after each record
             broker.commit(partition, maxOffset + 1);
         }
 
