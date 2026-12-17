@@ -8,17 +8,36 @@ final class StudentWorker {
     }
 
     static void map(Broker.Chunk chunk, int partitions, int level, Broker broker) throws Exception {
+        Map<String, Long> results = new HashMap<>();
+        
         for (String row : chunk.rows()) {
             Row parsed = Row.parse(row);
             if (parsed.status() != Status.PAID) {
                 continue;
             }
-            broker.append(
-                StudentWorker.partition(parsed.category(), partitions),
-                parsed.id(),
-                parsed.category(),
-                parsed.value()
-            );
+            if (level == 1) {
+                broker.append(
+                    StudentWorker.partition(parsed.category(), partitions),
+                    parsed.id(),
+                    parsed.category(),
+                    parsed.value()
+                );
+            } else {
+                results.compute(
+                    parsed.category(),
+                    (_c, x) -> Objects.requireNonNullElse(x, 0l) + parsed.value()
+                );
+            }
+        }
+        if (level > 1) {
+            for (var entry : results.entrySet()) {
+                broker.append(
+                    StudentWorker.partition(entry.getKey(), partitions),
+                    chunk.id() + ":" + entry.getKey(),
+                    entry.getKey(),
+                    entry.getValue()
+                );
+            }
         }
         broker.ack(chunk.tag());
     }
